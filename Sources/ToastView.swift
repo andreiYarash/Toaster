@@ -152,6 +152,7 @@ open class ToastView: UIView {
       }
     }()
     self.numberOfLines = 0
+    self.lineBreakMode = .byWordWrapping
     self.textAlignment = .center
     return self
   }()
@@ -185,53 +186,77 @@ open class ToastView: UIView {
 
   override open func layoutSubviews() {
     super.layoutSubviews()
-    let containerSize = ToastWindow.shared.frame.size
-    let constraintSize = CGSize(
-      width: containerSize.width * maxWidthRatio - self.textInsets.left - self.textInsets.right,
-      height: CGFloat.greatestFiniteMagnitude
+    // Lay out in the superview's bounds. The window frame can differ from those
+    // bounds after a scene attach or rotation, and using it shifts the toast.
+    let containerSize = self.superview?.bounds.size ?? ToastWindow.shared.bounds.size
+    let orientation = UIApplication.shared.statusBarOrientation
+    let isPortrait = orientation.isPortrait || !ToastWindow.shared.shouldRotateManually
+    let containerWidth = isPortrait ? containerSize.width : containerSize.height
+    let containerHeight = isPortrait ? containerSize.height : containerSize.width
+
+    let maxTextWidth = max(
+      0,
+      containerWidth * self.maxWidthRatio - self.textInsets.left - self.textInsets.right
     )
-    let textLabelSize = self.textLabel.sizeThatFits(constraintSize)
+    let textSize = self.measuredTextSize(maxWidth: maxTextWidth)
     self.textLabel.frame = CGRect(
       x: self.textInsets.left,
       y: self.textInsets.top,
-      width: textLabelSize.width,
-      height: textLabelSize.height
+      width: textSize.width,
+      height: textSize.height
     )
     self.backgroundView.frame = CGRect(
       x: 0,
       y: 0,
-      width: self.textLabel.frame.size.width + self.textInsets.left + self.textInsets.right,
-      height: self.textLabel.frame.size.height + self.textInsets.top + self.textInsets.bottom
+      width: textSize.width + self.textInsets.left + self.textInsets.right,
+      height: textSize.height + self.textInsets.top + self.textInsets.bottom
     )
 
-    var x: CGFloat
-    var y: CGFloat
-    var width: CGFloat
-    var height: CGFloat
-
-    let orientation = UIApplication.shared.statusBarOrientation
-    if orientation.isPortrait || !ToastWindow.shared.shouldRotateManually {
-      width = containerSize.width
-      height = containerSize.height
-      y = self.position == .top ? self.topOffset : self.bottomOffsetPortrait
-    } else {
-      width = containerSize.height
-      height = containerSize.width
-      y = self.position == .top ? self.topOffset : self.bottomOffsetLandscape
-    }
+    var y = self.position == .top
+      ? self.topOffset
+      : (isPortrait ? self.bottomOffsetPortrait : self.bottomOffsetLandscape)
     if #available(iOS 11.0, *), useSafeAreaOffset {
       y += self.position == .top ? ToastWindow.shared.safeAreaInsets.top : ToastWindow.shared.safeAreaInsets.bottom
     }
 
     let backgroundViewSize = self.backgroundView.frame.size
-    x = (width - backgroundViewSize.width) * 0.5
-    y = self.position == .top ? y : height - (backgroundViewSize.height + y)
+    let x = (containerWidth - backgroundViewSize.width) * 0.5
+    if self.position != .top {
+      y = containerHeight - (backgroundViewSize.height + y)
+    }
     self.frame = CGRect(
       x: x,
       y: y,
       width: backgroundViewSize.width,
       height: backgroundViewSize.height
     )
+  }
+
+  /// Short text keeps the width of one line. Longer text wraps inside `maxWidth`
+  /// and the toast grows with the resulting height.
+  /// Measuring with center alignment makes `UILabel` report the full proposed
+  /// width and a single-line height, so the toast becomes wider than the screen.
+  private func measuredTextSize(maxWidth: CGFloat) -> CGSize {
+    let hasText = (self.textLabel.text?.isEmpty == false)
+      || ((self.textLabel.attributedText?.length ?? 0) > 0)
+    guard maxWidth > 0, hasText else {
+      return .zero
+    }
+    let previousAlignment = self.textLabel.textAlignment
+    self.textLabel.textAlignment = .left
+    self.textLabel.numberOfLines = 0
+    self.textLabel.lineBreakMode = .byWordWrapping
+    self.textLabel.preferredMaxLayoutWidth = maxWidth
+
+    let singleLine = self.textLabel.sizeThatFits(
+      CGSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+    )
+    let width = min(ceil(singleLine.width), maxWidth)
+    let wrapped = self.textLabel.sizeThatFits(
+      CGSize(width: width, height: CGFloat.greatestFiniteMagnitude)
+    )
+    self.textLabel.textAlignment = previousAlignment
+    return CGSize(width: width, height: ceil(wrapped.height))
   }
 
   override open func hitTest(_ point: CGPoint, with event: UIEvent!) -> UIView? {
