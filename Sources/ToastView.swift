@@ -188,11 +188,13 @@ open class ToastView: UIView {
     super.layoutSubviews()
     // Lay out in the superview's bounds. The window frame can differ from those
     // bounds after a scene attach or rotation, and using it shifts the toast.
+    // Position in the superview's own coordinates. Swapping width and height from
+    // `statusBarOrientation` is wrong when that value is `.unknown`: the toast is
+    // then centered in the screen height and slides off the right edge.
     let containerSize = self.superview?.bounds.size ?? ToastWindow.shared.bounds.size
-    let orientation = UIApplication.shared.statusBarOrientation
-    let isPortrait = orientation.isPortrait || !ToastWindow.shared.shouldRotateManually
-    let containerWidth = isPortrait ? containerSize.width : containerSize.height
-    let containerHeight = isPortrait ? containerSize.height : containerSize.width
+    let containerWidth = containerSize.width
+    let containerHeight = containerSize.height
+    let isPortrait = containerHeight >= containerWidth
 
     let maxTextWidth = max(
       0,

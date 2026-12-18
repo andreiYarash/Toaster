@@ -291,20 +291,19 @@ open class ToastWindow: UIWindow {
   }
 
   private func handleRotate(_ orientation: UIInterfaceOrientation) {
-    let angle = self.angleForOrientation(orientation)
+    let resolved = self.resolvedOrientation(orientation)
+    let angle = self.angleForOrientation(resolved)
     if self.shouldRotateManually {
       self.transform = CGAffineTransform(rotationAngle: CGFloat(angle))
     }
 
+    // The host window is already sized for the interface. Copying its height into
+    // our width when `statusBarOrientation` is `.unknown` makes this window wider
+    // than the screen, so a centered toast sits on the right edge.
     let reference = ToastWindow.hostWindow() ?? UIApplication.shared.windows.first { !($0 is ToastWindow) }
     if let window = reference {
-      if orientation.isPortrait || !self.shouldRotateManually {
-        self.frame.size.width = window.bounds.size.width
-        self.frame.size.height = window.bounds.size.height
-      } else {
-        self.frame.size.width = window.bounds.size.height
-        self.frame.size.height = window.bounds.size.width
-      }
+      self.frame.size.width = window.bounds.size.width
+      self.frame.size.height = window.bounds.size.height
     }
 
     self.frame.origin = .zero
@@ -312,6 +311,19 @@ open class ToastWindow: UIWindow {
     DispatchQueue.main.async {
       ToastCenter.default.currentToast?.view.setNeedsLayout()
     }
+  }
+
+  private func resolvedOrientation(_ orientation: UIInterfaceOrientation) -> UIInterfaceOrientation {
+    if orientation != .unknown {
+      return orientation
+    }
+    if #available(iOS 13.0, *),
+       let sceneOrientation = ToastWindow.activeWindowScene()?.interfaceOrientation,
+       sceneOrientation != .unknown {
+      return sceneOrientation
+    }
+    let bounds = ToastWindow.hostWindow()?.bounds ?? self.bounds
+    return bounds.width > bounds.height ? .landscapeRight : .portrait
   }
 
   private func angleForOrientation(_ orientation: UIInterfaceOrientation) -> Double {
